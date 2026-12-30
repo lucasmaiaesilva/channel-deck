@@ -23,8 +23,12 @@ const pool = demo ? null : new pg.Pool({
   options: '-c DateStyle=ISO,YMD',
 })
 pool?.on('error', () => console.error('Idle database connection failed'))
-const repository = pool ? new PostgresRepository(pool) : new DemoRepository(new Date())
-const app = createApp(repository, tokenHash)
+const now = new Date()
+const repository = pool ? new PostgresRepository(pool) : new DemoRepository(now)
+const app = createApp(repository, tokenHash, undefined, {
+  staticRoot: './ui/dist',
+  demo: demo ? { empty: new DemoRepository(now, 'empty'), late: new DemoRepository(now, 'late') } : undefined,
+})
 const server = serve({ fetch: app.fetch, port })
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.once(signal, () => server.close(() => { void pool?.end() }))

@@ -11,6 +11,7 @@ export interface CollectRun extends SuccessfulRun {
 
 export interface Repository {
   snapshot(channelId?: number): Promise<Snapshot>
+  recentRuns(): Promise<CollectRun[]>
   ingestChannel(batch: BatchMetadata, channel: IngestChannel, collectedAt: Date): Promise<number>
   recordRun(run: CollectRun): Promise<void>
 }

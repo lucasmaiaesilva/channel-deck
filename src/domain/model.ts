@@ -1,4 +1,5 @@
 export type Platform = 'youtube' | 'tiktok'
+export type ChannelState = 'late' | 'needs_you' | 'goal_met' | 'no_posts' | 'growing' | 'flat'
 export type GoalLevel = 'principal' | 'intermediaria'
 export type Metric = 'followers' | 'long_video_hours' | 'shorts_views' | 'public_uploads' | 'views'
 
@@ -67,6 +68,12 @@ export interface VideoDaily {
   source: string
 }
 
+export interface VideoActivity {
+  external_id: string
+  day: string
+  views: number
+}
+
 export interface SuccessfulRun {
   finished_at: Date
   data_through: string
@@ -79,6 +86,7 @@ export interface Snapshot {
   goals: Goal[]
   official: OfficialProgress[]
   videos: Video[]
+  videoActivity?: VideoActivity[]
   lastSuccess: SuccessfulRun | null
 }
 

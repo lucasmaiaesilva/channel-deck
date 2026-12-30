@@ -1,5 +1,5 @@
 import type { Pool, PoolClient } from 'pg'
-import type { Channel, Daily, Goal, OfficialProgress, Snapshot, SuccessfulRun, Video } from '../domain/model.ts'
+import type { Channel, Daily, Goal, OfficialProgress, Snapshot, SuccessfulRun, Video, VideoActivity } from '../domain/model.ts'
 import type { BatchMetadata, IngestChannel } from '../ingest-schema.ts'
 import { dailyRecord, resolveChannel, resolveOfficial } from './repository.ts'
 import type { CollectRun, Repository } from './repository.ts'
@@ -67,6 +67,12 @@ export class PostgresRepository implements Repository {
       const videos = await client.query<Omit<Video, 'published_day'> & { published_day: DateColumn }>(`
         SELECT channel_id, external_id, published_day, title, duration_seconds, public
         FROM channel_deck.video` + dataFilter, params)
+      const videoActivity = channelId === undefined ? undefined : await client.query<
+        { external_id: string; day: DateColumn; views: NumberColumn }
+      >(`
+        SELECT v.external_id, d.day, d.views
+        FROM channel_deck.video_daily d JOIN channel_deck.video v ON v.id = d.video_id
+        WHERE v.channel_id = $1`, [channelId])
       const runs = await client.query<Omit<SuccessfulRun, 'data_through'> & { data_through: DateColumn }>(`
         SELECT finished_at, data_through, source FROM channel_deck.collect_run
         WHERE success_count > 0 ORDER BY finished_at DESC, id DESC LIMIT 1`)
@@ -80,6 +86,8 @@ export class PostgresRepository implements Repository {
         goals: goals.rows.map(goalRow),
         official: official.rows.map((row) => ({ ...row, day: dateColumn(row.day) })),
         videos: videos.rows.map((row) => ({ ...row, published_day: dateColumn(row.published_day) })),
+        videoActivity: videoActivity?.rows.map((row): VideoActivity =>
+          ({ ...row, day: dateColumn(row.day), views: Number(row.views) })),
         lastSuccess: last ? { ...last, data_through: dateColumn(last.data_through) } : null,
       }
     })
@@ -137,6 +145,13 @@ export class PostgresRepository implements Repository {
       }
       return channel.id
     })
+  }
+
+  async recentRuns(): Promise<CollectRun[]> {
+    const result = await this.pool.query<Omit<CollectRun, 'data_through'> & { data_through: DateColumn }>(`
+      SELECT started_at, finished_at, data_through, source, success_count, errors
+      FROM channel_deck.collect_run ORDER BY finished_at DESC, id DESC LIMIT 10`)
+    return result.rows.map((row) => ({ ...row, data_through: dateColumn(row.data_through) }))
   }
 
   async recordRun(run: CollectRun): Promise<void> {

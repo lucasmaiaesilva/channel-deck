@@ -1,4 +1,5 @@
 import { createHash, timingSafeEqual } from 'node:crypto'
+import { serveStatic } from '@hono/node-server/serve-static'
 import { Hono } from 'hono'
 import { secureHeaders } from 'hono/secure-headers'
 import { utcDay } from './domain/dates.ts'
@@ -8,14 +9,23 @@ import { batchSchema, channelSchema } from './ingest-schema.ts'
 import { ChannelInputError } from './repositories/repository.ts'
 import type { Repository } from './repositories/repository.ts'
 
-export function createApp(repository: Repository, tokenHash?: string, clock = () => new Date()) {
+interface AppOptions {
+  staticRoot?: string
+  demo?: { empty: Repository; late: Repository }
+}
+
+export function createApp(repository: Repository, tokenHash?: string, clock = () => new Date(), options: AppOptions = {}) {
   if (tokenHash !== undefined && !/^[a-f0-9]{64}$/i.test(tokenHash)) {
     throw new Error('INGEST_TOKEN_SHA256 must be a SHA-256 hex digest')
   }
   const expected = tokenHash === undefined ? null : Buffer.from(tokenHash, 'hex')
   const app = new Hono()
   app.use('*', secureHeaders({
-    contentSecurityPolicy: { defaultSrc: ["'none'"], frameAncestors: ["'none'"], baseUri: ["'none'"], formAction: ["'none'"] },
+    contentSecurityPolicy: {
+      defaultSrc: ["'none'"], scriptSrc: ["'self'"], styleSrc: ["'self'"], fontSrc: ["'self'"],
+      imgSrc: ["'self'"], connectSrc: ["'self'"], frameAncestors: ["'none'"], baseUri: ["'none'"],
+      formAction: ["'none'"],
+    },
     referrerPolicy: 'no-referrer',
   }))
   app.use('/api/*', async (context, next) => {
@@ -70,15 +80,32 @@ export function createApp(repository: Repository, tokenHash?: string, clock = ()
     })
     return context.json({ results }, errors.length === 0 ? 200 : 207)
   })
-  app.get('/api/v1/overview', async (context) => context.json(overview(await repository.snapshot(), clock())))
+  function readRepository(scenario: string | undefined) {
+    return options.demo && (scenario === 'empty' || scenario === 'late') ? options.demo[scenario] : repository
+  }
+
+  app.get('/api/v1/overview', async (context) => {
+    const result = overview(await readRepository(context.req.query('demo')).snapshot(), clock())
+    return context.json({ ...result, ingest_configured: expected !== null, demo: options.demo !== undefined })
+  })
+  app.get('/api/v1/runs', async (context) => {
+    const runs = await readRepository(context.req.query('demo')).recentRuns()
+    return context.json({ runs: runs.map(({ errors, ...run }) => ({ ...run, error_count: errors.length })) })
+  })
   app.get('/api/v1/channels/:id', async (context) => {
     const id = context.req.param('id')
     if (!/^[1-9]\d*$/.test(id) || Number(id) > 2_147_483_647) {
       return context.json({ error: 'Channel not found' }, 404)
     }
-    const result = overview(await repository.snapshot(Number(id)), clock())
+    const result = overview(await readRepository(context.req.query('demo')).snapshot(Number(id)), clock())
     const channel = result.channels[0]
     return channel ? context.json({ ...channel, stale: result.stale }) : context.json({ error: 'Channel not found' }, 404)
   })
+  if (options.staticRoot) {
+    const page = serveStatic({ root: options.staticRoot, path: 'index.html' })
+    app.get('/', page)
+    app.get('/canal/:id', page)
+    app.get('/assets/*', serveStatic({ root: options.staticRoot }))
+  }
   return app
 }

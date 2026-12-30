@@ -118,6 +118,8 @@ describe('SQL repository through the API', () => {
       expect.objectContaining({ key: 'subscribers', value: 900, source: 'official studio', official: true }),
       expect.objectContaining({ key: 'watch_hours', value: 10, source: 'collector', official: false }),
     ]))
+    expect(channel.daily_views).toEqual([{ day: date, views: 300 }])
+    expect(channel.recent_videos).toMatchObject([{ external_id: 'video-one', views: 90 }])
     expect(channel.intermediate.requirements).toEqual(expect.arrayContaining([
       expect.objectContaining({ key: 'public_uploads', value: 1, target: 3 }),
     ]))
@@ -154,6 +156,21 @@ describe('SQL repository through the API', () => {
     expect((await ingest([{ ...valid, followers_total: 1000, shorts_views: 10_000_000 }])).status).toBe(200)
     expect(await detail()).toMatchObject({ state: 'needs_you', principal: { met: true, percent: 100 } })
   })
+
+  it('lists the ten most recent collection attempts, including failures', async () => {
+    for (let index = 0; index < 11; index++) {
+      now = new Date(now.getTime() + 1000)
+      const response = await ingest(index === 10 ? [{ ...valid, handle: '@missing' }] : [valid])
+      expect(response.status).toBe(index === 10 ? 207 : 200)
+    }
+    const response = await app.request('/api/v1/runs')
+    expect(response.status).toBe(200)
+    const { runs } = await response.json()
+    expect(runs).toHaveLength(10)
+    expect(runs[0]).toMatchObject({ finished_at: now.toISOString(), success_count: 0, error_count: 1 })
+    expect(runs[0]).not.toHaveProperty('errors')
+    expect(runs[9]).toMatchObject({ finished_at: new Date(now.getTime() - 9000).toISOString(), success_count: 1 })
+  })
 })
 
 it('serves the demo and health route in memory with security headers', async () => {
@@ -163,10 +180,11 @@ it('serves the demo and health route in memory with security headers', async () 
   expect(health.status).toBe(200)
   expect(await health.text()).toBe('ok\n')
   expect(health.headers.get('Content-Security-Policy')).toContain("default-src 'none'")
+  expect(health.headers.get('Content-Security-Policy')).toContain("font-src 'self'")
+  expect(health.headers.get('Content-Security-Policy')).not.toMatch(/https?:|unsafe-inline/)
   expect(health.headers.get('X-Content-Type-Options')).toBe('nosniff')
   const overview = await app.request('/api/v1/overview')
   expect(overview.headers.get('Cache-Control')).toBe('no-store')
-  expect(await overview.json()).toMatchObject({ stale: false, source: 'demo',
-    channels: [{ handle: '@demochannel' }] })
+  expect(await overview.json()).toMatchObject({ stale: false, source: 'agente demo', summary: { channels: 6 } })
   expect((await app.request('/api/v1/channels/999')).status).toBe(404)
 })
