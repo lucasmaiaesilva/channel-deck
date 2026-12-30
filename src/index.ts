@@ -27,6 +27,7 @@ const now = new Date()
 const repository = pool ? new PostgresRepository(pool) : new DemoRepository(now)
 const app = createApp(repository, tokenHash, undefined, {
   staticRoot: './ui/dist',
+  displayTz: process.env.DISPLAY_TZ,
   demo: demo ? { empty: new DemoRepository(now, 'empty'), late: new DemoRepository(now, 'late') } : undefined,
 })
 const server = serve({ fetch: app.fetch, port })

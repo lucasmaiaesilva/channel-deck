@@ -8,6 +8,8 @@ Use Node.js 24 and npm. Run `npm ci`, `npm run build`, then `DEMO=1 npm start` f
 
 The robot's random button changes its appearance for the current page session. The UI and its fonts are served from the same origin as the API.
 
+Set `DISPLAY_TZ` to an IANA time zone to display collection times. The default is `America/Sao_Paulo`. Collection dates and calculations use UTC.
+
 For PostgreSQL, run the application with the `channel_deck_app` role and set `INGEST_TOKEN_SHA256` to the hex SHA-256 digest of a high-entropy ingest token. See [.env.example](.env.example) for configuration keys.
 
 ## Apply migrations

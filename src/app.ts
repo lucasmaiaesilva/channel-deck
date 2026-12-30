@@ -2,6 +2,7 @@ import { createHash, timingSafeEqual } from 'node:crypto'
 import { serveStatic } from '@hono/node-server/serve-static'
 import { Hono } from 'hono'
 import { secureHeaders } from 'hono/secure-headers'
+import { DEFAULT_DISPLAY_TZ } from './config.ts'
 import { utcDay } from './domain/dates.ts'
 import type { IngestResult } from './domain/model.ts'
 import { overview } from './domain/overview.ts'
@@ -11,12 +12,19 @@ import type { Repository } from './repositories/repository.ts'
 
 interface AppOptions {
   staticRoot?: string
+  displayTz?: string
   demo?: { empty: Repository; late: Repository }
 }
 
 export function createApp(repository: Repository, tokenHash?: string, clock = () => new Date(), options: AppOptions = {}) {
   if (tokenHash !== undefined && !/^[a-f0-9]{64}$/i.test(tokenHash)) {
     throw new Error('INGEST_TOKEN_SHA256 must be a SHA-256 hex digest')
+  }
+  const displayTz = options.displayTz || DEFAULT_DISPLAY_TZ
+  try {
+    new Intl.DateTimeFormat('pt-BR', { timeZone: displayTz })
+  } catch {
+    throw new Error('Invalid DISPLAY_TZ')
   }
   const expected = tokenHash === undefined ? null : Buffer.from(tokenHash, 'hex')
   const app = new Hono()
@@ -86,7 +94,7 @@ export function createApp(repository: Repository, tokenHash?: string, clock = ()
 
   app.get('/api/v1/overview', async (context) => {
     const result = overview(await readRepository(context.req.query('demo')).snapshot(), clock())
-    return context.json({ ...result, ingest_configured: expected !== null, demo: options.demo !== undefined })
+    return context.json({ ...result, display_tz: displayTz, ingest_configured: expected !== null, demo: options.demo !== undefined })
   })
   app.get('/api/v1/runs', async (context) => {
     const runs = await readRepository(context.req.query('demo')).recentRuns()
@@ -99,7 +107,8 @@ export function createApp(repository: Repository, tokenHash?: string, clock = ()
     }
     const result = overview(await readRepository(context.req.query('demo')).snapshot(Number(id)), clock())
     const channel = result.channels[0]
-    return channel ? context.json({ ...channel, stale: result.stale }) : context.json({ error: 'Channel not found' }, 404)
+    return channel ? context.json({ ...channel, stale: result.stale, display_tz: displayTz })
+      : context.json({ error: 'Channel not found' }, 404)
   })
   if (options.staticRoot) {
     const page = serveStatic({ root: options.staticRoot, path: 'index.html' })

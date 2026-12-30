@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { Bots } from '../src/bots.ts'
-import { compact, number, percent, shortDay, signedPercent } from '../src/format.ts'
+import { collectedAt, compact, percent, shortDay, signedPercent } from '../src/format.ts'
 import { states } from '../src/visual.ts'
 
 it('maps each state to the corresponding reference pose and tag', () => {
@@ -11,9 +11,14 @@ it('maps each state to the corresponding reference pose and tag', () => {
 })
 
 it('formats counts, percentages and dates in pt-BR', () => {
-  expect([compact(5514), compact(488900), compact(1900000)]).toEqual(['5.514', '489k', '1,9M'])
-  expect([number(12345.5), percent(12.5), signedPercent(3), signedPercent(-1.2), shortDay('2027-02-01')])
-    .toEqual(['12.345,5', '12,5%', '+3%', '-1,2%', '01/02'])
+  expect([compact(5514), compact(488900), compact(1900000), compact(2196.57), compact(10_000_000)])
+    .toEqual(['5.514', '489k', '1,9M', '2.197', '10M'])
+  expect([percent(54.914), percent(0.5), percent(0), signedPercent(3), signedPercent(-1.8), shortDay('2027-02-01')])
+    .toEqual(['55%', '0,5%', '0,0%', '+3%', '-2%', '01/02'])
+})
+
+it('formats midnight without a year or timezone suffix', () => {
+  expect(collectedAt('2026-12-30T15:00:00Z', 'Asia/Tokyo')).toBe('31/12 00:00')
 })
 
 it('draws deterministic layers with the original geometry, battery and palette', () => {

@@ -2,13 +2,15 @@ import type { MouseEvent } from 'react'
 import { shiftDay } from '../../src/domain/dates.ts'
 import { Sprite } from './Sprite.tsx'
 import type { Channel, Overview, Run } from './data.ts'
-import { collectedAt, compact, elapsed, number, percent, shortDay } from './format.ts'
-import { goalRule, requirementLabel, states, visual } from './visual.ts'
+import { collectedAt, compact, elapsed, percent, shortDay } from './format.ts'
+import { goalRule, requirementLabel, requirementProgress, requirementTitle, states, visual } from './visual.ts'
 
 export type Navigate = (event: MouseEvent<HTMLAnchorElement>, url: string) => void
 
-export function Meter({ value, label, max = 100 }: { value: number; label: string; max?: number }) {
-  return <progress aria-label={label} value={Math.max(0, Math.min(max, value))} max={max} />
+export function Meter({ value, label, valueText, max = 100 }: {
+  value: number; label: string; valueText?: string; max?: number
+}) {
+  return <progress aria-label={label} aria-valuetext={valueText} value={Math.max(0, Math.min(max, value))} max={max} />
 }
 
 function Card({ channel, look, now, selected, search, navigate }: {
@@ -18,9 +20,11 @@ function Card({ channel, look, now, selected, search, navigate }: {
   const goal = state === 'empty' ? null : channel.principal
   const bottleneck = goal?.requirements.find((entry) => entry.key === goal.bottleneck.key)
   const href = `/canal/${channel.id}${search}`
+  const descriptionId = `card-description-${channel.id}`
   return (
     <a className={`card${selected ? ' selected' : ''}`} data-state={state}
-      href={href} onClick={(event) => navigate(event, href)} aria-current={selected ? 'page' : undefined}>
+      href={href} onClick={(event) => navigate(event, href)} aria-current={selected ? 'page' : undefined}
+      aria-label={channel.name} aria-describedby={descriptionId}>
       <span className="scan" aria-hidden="true" />
       <span className="card-top">
         <Sprite look={look} act={act} className="card-sprite" />
@@ -28,14 +32,17 @@ function Card({ channel, look, now, selected, search, navigate }: {
       </span>
       <span className="card-identity">
         <strong className="name">{channel.name}</strong>
-        <span className="metadata"><strong data-origin={channel.platform}>{channel.platform}</strong>
-          <span className="handle"> · {channel.handle}</span></span>
+        <strong className="metadata" data-origin={channel.platform}>{channel.platform}</strong>
+        <span className="metadata handle" title={channel.handle}>{channel.handle}</span>
       </span>
-      <span className="status">{status}</span>
-      <span className="label">meta {percent(goal?.percent ?? null)}
-        {bottleneck && goal && !goal.met && ` · falta ${requirementLabel(bottleneck.metric, channel.platform)}`}
+      <span className="card-description" id={descriptionId}>
+        <span className="status">{status}</span>
+        <span className="label">meta {percent(goal?.percent ?? null)}
+          {bottleneck && goal && !goal.met && ` · falta ${requirementLabel(bottleneck.metric, channel.platform)}`}
+        </span>
       </span>
-      <Meter label="progresso da meta principal" value={goal?.percent ?? 0} />
+      <Meter label="progresso da meta principal" value={goal?.percent ?? 0}
+        valueText={goal ? `meta em ${percent(goal.percent)}` : 'meta sem dados'} />
     </a>
   )
 }
@@ -64,14 +71,14 @@ function Late({ data }: { data: Overview }) {
       <span className="tag alert-tag" aria-hidden="true">!</span>
       <div>
         <h2 id="late-heading">coleta atrasada · há {elapsed(data.last_success_at, data.generated_at, 'hours')} h</h2>
-        <p>última coleta com dados · {collectedAt(data.last_success_at)}</p>
+        <p>última coleta com dados · {collectedAt(data.last_success_at, data.display_tz)}</p>
       </div>
       <a className="action" href="#runs">ver coletas</a>
     </section>
   )
 }
 
-function Runs({ runs, error }: { runs: Run[] | null; error: string | null }) {
+function Runs({ runs, error, timeZone }: { runs: Run[] | null; error: string | null; timeZone: string }) {
   return (
     <section id="runs" aria-labelledby="runs-heading">
       <header className="section-header"><h2 id="runs-heading">últimas coletas</h2></header>
@@ -81,7 +88,7 @@ function Runs({ runs, error }: { runs: Run[] | null; error: string | null }) {
           <tbody>
             {runs?.map((run, index) => (
               <tr key={run.started_at + index}>
-                <td>{collectedAt(run.finished_at)}</td>
+                <td>{collectedAt(run.finished_at, timeZone)}</td>
                 <td>{run.error_count === 0 ? 'ok' : run.success_count > 0 ? 'parcial' : 'falhou'}</td>
                 <td>{run.source} · {run.success_count} ok · {run.error_count} com erro</td>
               </tr>
@@ -94,17 +101,53 @@ function Runs({ runs, error }: { runs: Run[] | null; error: string | null }) {
   )
 }
 
-function Widget({ kind, channels, through }: {
-  kind: 'geral' | Channel['platform']; channels: Channel[]; through: string
-}) {
-  const entries = channels.filter((channel) => channel.latest_metrics !== null)
-  const closest = [...entries].filter((channel) => channel.principal !== null)
+function GeneralLimits({ channels, today }: { channels: Channel[]; today: string }) {
+  const limits = [
+    { label: 'meta batida', count: channels.filter((channel) => channel.principal?.met).length },
+    { label: 'coleta de hoje', count: channels.filter((channel) => channel.latest_collection_at?.slice(0, 10) === today).length },
+  ]
+  return (
+    <div className="limits">
+      {limits.map(({ label, count }) => (
+        <div className="limit" key={label}>
+          <p className="label">{label} {count} / {channels.length} canais</p>
+          <Meter label={label} value={count} max={Math.max(1, channels.length)} valueText={`${count} de ${channels.length} canais`} />
+        </div>
+      ))}
+    </div>
+  )
+}
+
+function PlatformLimits({ platform, entries }: { platform: Channel['platform']; entries: Channel[] }) {
+  const closest = entries.filter((channel) => channel.principal !== null)
     .sort((a, b) => (b.principal?.percent ?? 0) - (a.principal?.percent ?? 0))[0]
   const requirements = closest?.principal?.requirements ?? []
   const limits = [
     requirements.find((goal) => goal.metric === 'followers'),
     requirements.filter((goal) => goal.metric !== 'followers').sort((a, b) => b.percent - a.percent)[0],
   ]
+  return (
+    <div className="limits">
+      <p className="label">{closest ? `mais perto · ${closest.name}` : 'mais perto · —'}</p>
+      {limits.map((goal, index) => {
+        const label = goal ? requirementTitle(goal, platform)
+          : index === 0 ? requirementLabel('followers', platform) : 'alcance'
+        const progress = goal ? requirementProgress(goal) : '—'
+        return (
+          <div className="limit" key={label}>
+            <p className="label">{label} {progress}</p>
+            <Meter label={label} value={goal?.percent ?? 0} valueText={progress} />
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
+function Widget({ kind, channels, through, today }: {
+  kind: 'geral' | Channel['platform']; channels: Channel[]; through: string; today: string
+}) {
+  const entries = channels.filter((channel) => channel.latest_metrics !== null)
   const days = kind === 'tiktok' ? 30 : 28
   const cutoff = shiftDay(through, -days)
   const daily = new Map<string, number>()
@@ -141,26 +184,14 @@ function Widget({ kind, channels, through }: {
           {spark.map(({ day, value }) => value === undefined
             ? <span key={day} className="spark-gap" aria-label={`${shortDay(day)}, sem dados`} role="img" />
             : <span key={day} className={day === latest ? 'today' : ''}
-                title={`${shortDay(day)} · ${number(value)} views`}>
-                <Meter label={`${shortDay(day)}, ${number(value)} views`} value={value} max={max} />
+                title={`${shortDay(day)} · ${compact(value)} views`}>
+                <Meter label={`${shortDay(day)}, ${compact(value)} views`} value={value} max={max} valueText={`${compact(value)} views`} />
               </span>)}
         </div>
         <p className="label">views · últimos 7 d</p>
       </div>
-      <div className="limits">
-        <p className="label">{closest ? `mais perto · ${closest.name}` : 'mais perto · —'}</p>
-        {limits.map((goal, index) => {
-          const label = goal && closest ? requirementLabel(goal.metric, closest.platform)
-            : index === 0 ? kind === 'youtube' ? 'inscritos' : 'seguidores' : 'alcance'
-          return (
-            <div className="limit" key={label}>
-              <p className="label">{label} {goal ? `${percent(goal.percent)} · ${number(goal.value)} / ${number(goal.target)}` : '—'}</p>
-              <Meter label={label} value={goal?.percent ?? 0} />
-            </div>
-          )
-        })}
-      </div>
-      {kind === 'youtube' && change && <p className="label">meta muda em {shortDay(change.day)} · {goalRule(change.requirements, 'youtube', compact)}</p>}
+      {kind === 'geral' ? <GeneralLimits channels={channels} today={today} /> : <PlatformLimits platform={kind} entries={entries} />}
+      {kind === 'youtube' && change && <p className="label">meta muda em {shortDay(change.day)} · {goalRule(change.requirements, 'youtube')}</p>}
       {kind === 'tiktok' && note && <p className="label">{note.replace('video com menos de 1 min nao paga', 'vídeo com menos de 1 min não paga')}</p>}
     </article>
   )
@@ -186,7 +217,8 @@ export function OverviewPanel({ data, selected, looks, search, navigate, runs, r
   data: Overview; selected: number | null; looks: Record<number, number>; search: string; navigate: Navigate;
   runs: Run[] | null; runsError: string | null
 }) {
-  const through = data.data_through ?? data.generated_at.slice(0, 10)
+  const today = data.generated_at.slice(0, 10)
+  const through = data.data_through ?? today
   return (
     <main className="overview" aria-label="visão geral">
       {data.last_success_at === null ? <Empty data={data} /> : data.stale && <Late data={data} />}
@@ -194,13 +226,13 @@ export function OverviewPanel({ data, selected, looks, search, navigate, runs, r
         {data.channels.map((channel) => <Card key={channel.id} channel={channel} look={looks[channel.id] ?? channel.robot_look}
           selected={selected === channel.id} now={data.generated_at} search={search} navigate={navigate} />)}
       </div>
-      {data.last_success_at && data.stale && <Runs runs={runs} error={runsError} />}
+      {data.last_success_at && data.stale && <Runs runs={runs} error={runsError} timeZone={data.display_tz} />}
       <section aria-labelledby="goals-heading">
         <header className="section-header"><h2 id="goals-heading">metas</h2></header>
         <div id="widgets">
-          <Widget kind="geral" channels={data.channels} through={through} />
-          <Widget kind="youtube" channels={data.channels.filter((channel) => channel.platform === 'youtube')} through={through} />
-          <Widget kind="tiktok" channels={data.channels.filter((channel) => channel.platform === 'tiktok')} through={through} />
+          <Widget kind="geral" channels={data.channels} through={through} today={today} />
+          <Widget kind="youtube" channels={data.channels.filter((channel) => channel.platform === 'youtube')} through={through} today={today} />
+          <Widget kind="tiktok" channels={data.channels.filter((channel) => channel.platform === 'tiktok')} through={through} today={today} />
         </div>
       </section>
       <Legend />

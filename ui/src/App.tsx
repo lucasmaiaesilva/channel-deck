@@ -3,7 +3,7 @@ import { OverviewPanel } from './Overview.tsx'
 import type { Navigate } from './Overview.tsx'
 import { Bots } from './bots.ts'
 import { readApi } from './data.ts'
-import type { Channel, Overview, Run } from './data.ts'
+import type { Channel, ChannelDetail, Overview, Run } from './data.ts'
 import { shortDay } from './format.ts'
 
 const Detail = lazy(async () => ({ default: (await import('./Detail.tsx')).Detail }))
@@ -38,7 +38,11 @@ function Header({ data }: { data: Overview | null }) {
     <header className="page-header">
       <h1>canais</h1>
       {data && <>
-        <p id="summary">{growing} crescendo · <strong>{data.summary.needs_you} precisa de você</strong> · {data.summary.channels} no total</p>
+        <p id="summary">
+          {data.last_success_at === null ? `${data.summary.channels} cadastrados · nenhuma coleta ainda`
+            : data.stale ? `${data.summary.channels} no total · números de ${shortDay(data.data_through)}`
+              : <>{growing} crescendo · <strong>{data.summary.needs_you} precisa de você</strong> · {data.summary.channels} no total</>}
+        </p>
         <p id="connection">
           {data.last_success_at === null ? 'sem coleta ainda' : data.stale
             ? <><span className="tag alert-tag" aria-hidden="true">!</span> coleta atrasada</>
@@ -54,7 +58,7 @@ export function App() {
   const selected = /^\/canal\/([1-9]\d*)\/?$/.exec(route.pathname)?.[1] ?? null
   const id = selected === null ? null : Number(selected)
   const overview = useResource<Overview>('overview', route.search)
-  const detail = useResource<Channel>(selected ? 'channels/' + selected : null, route.search)
+  const detail = useResource<ChannelDetail>(selected ? 'channels/' + selected : null, route.search)
   const stale = overview.data?.stale === true && overview.data.last_success_at !== null
   const runs = useResource<{ runs: Run[] }>(stale ? 'runs' : null, route.search)
   const [looks, setLooks] = useState<Record<number, number>>({})

@@ -5,23 +5,23 @@ import { shiftDay } from '../../src/domain/dates.ts'
 import { Meter } from './Overview.tsx'
 import type { Navigate } from './Overview.tsx'
 import { Sprite } from './Sprite.tsx'
-import type { Channel, Requirement } from './data.ts'
-import { collectedAt, compact, forecast, number, percent, shortDay, signedPercent } from './format.ts'
-import { goalRule, requirementLabel, visual } from './visual.ts'
+import type { Channel, ChannelDetail, Requirement } from './data.ts'
+import { collectedAt, compact, forecast, percent, shortDay, signedPercent } from './format.ts'
+import { goalRule, requirementProgress, requirementTitle, visual } from './visual.ts'
 
 function RequirementRow({ goal, platform }: { goal: Requirement; platform: Channel['platform'] }) {
-  const label = requirementLabel(goal.metric, platform)
+  const label = requirementTitle(goal, platform)
+  const progress = requirementProgress(goal)
+  const forecastText = goal.value >= goal.target ? null : goal.projected_day
+    ? `faltam ${compact(goal.target - goal.value)} · previsão ${forecast(goal.projected_day)}`
+    : `ritmo ${compact(goal.observed_per_day * 28)} / 28 d · precisa de ${compact(goal.required_per_day === null ? null : goal.required_per_day * 28)} / 28 d`
+  const support = [forecastText, goal.official ? goal.source : null].filter(Boolean).join(' · ')
   return (
     <li className="requirement">
       <p className="requirement-label"><span>{label}</span>
-        <strong>{percent(goal.percent)} · {number(goal.value)} / {number(goal.target)}</strong></p>
-      <Meter label={label} value={goal.percent} />
-      <p className="label">
-        {goal.value >= goal.target ? 'requisito concluído' : goal.projected_day
-          ? `faltam ${number(goal.target - goal.value)} · previsão ${forecast(goal.projected_day)}`
-          : `ritmo ${number(goal.observed_per_day * 28)} / 28 d · precisa de ${number(goal.required_per_day === null ? null : goal.required_per_day * 28)} / 28 d`}
-        {goal.official && ` · ${goal.source}`}
-      </p>
+        <strong>{progress}</strong></p>
+      <Meter label={label} value={goal.percent} valueText={progress} />
+      {support && <p className="label">{support}</p>}
     </li>
   )
 }
@@ -49,7 +49,7 @@ function ViewsChart({ channel }: { channel: Channel }) {
           <Tooltip isAnimationActive={false} cursor={false}
             contentStyle={{ background: 'var(--panel)', borderColor: 'var(--button-line)', borderRadius: 0 }}
             itemStyle={{ color: 'var(--text)' }} labelStyle={{ color: 'var(--muted)' }}
-            formatter={(value) => [number(typeof value === 'number' ? value : null), 'views']} />
+            formatter={(value) => [compact(typeof value === 'number' ? value : null), 'views']} />
           <Bar dataKey="views" isAnimationActive={false} shape={chartBar} />
         </BarChart>
       </ResponsiveContainer>
@@ -67,7 +67,7 @@ function studioUrl(channel: Channel) {
 }
 
 export function Detail({ channel, now, look, random, search, navigate }: {
-  channel: Channel; now: string; look: number; random: () => void; search: string; navigate: Navigate
+  channel: ChannelDetail; now: string; look: number; random: () => void; search: string; navigate: Navigate
 }) {
   const { act, label, status, state } = visual(channel, now)
   const metric = channel.latest_metrics
@@ -96,7 +96,7 @@ export function Detail({ channel, now, look, random, search, navigate }: {
         <section aria-label="meta principal">
           <h3 className="subheading">meta · {program}</h3>
           {principal ? <>
-            <p className="rule">{goalRule(principal.requirements, channel.platform, number)}</p>
+            <p className="rule">{goalRule(principal.requirements, channel.platform)}</p>
             <ul className="requirements">
               {principal.requirements.map((goal) => <RequirementRow goal={goal} platform={channel.platform} key={goal.id} />)}
             </ul>
@@ -105,13 +105,13 @@ export function Detail({ channel, now, look, random, search, navigate }: {
         {channel.next_goal && (
           <div className="alert goal-alert">
             <strong>! meta muda em {shortDay(channel.next_goal.day)}</strong>
-            <p>{goalRule(channel.next_goal.requirements, channel.platform, number)}</p>
+            <p>{goalRule(channel.next_goal.requirements, channel.platform)}</p>
           </div>
         )}
         {intermediate && (
           <section className="intermediate" aria-label="meta intermediária">
             <h3 className="subheading">meta intermediária · {percent(intermediate.percent)}</h3>
-            <p className="rule">{goalRule(intermediate.requirements, channel.platform, compact)}</p>
+            <p className="rule">{goalRule(intermediate.requirements, channel.platform)}</p>
             <Meter label="progresso da meta intermediária" value={intermediate.percent} />
           </section>
         )}
@@ -130,12 +130,12 @@ export function Detail({ channel, now, look, random, search, navigate }: {
         <section className="best-video">
           <h3 className="subheading">melhor vídeo · 28 d</h3>
           {bestVideo ? <><strong>{bestVideo.title ?? 'vídeo sem título'}</strong>
-            <p className="label">{number(bestVideo.views)} views · publicado em {shortDay(bestVideo.published_day)}</p></>
+            <p className="label">{compact(bestVideo.views)} views · publicado em {shortDay(bestVideo.published_day)}</p></>
             : <p className="label">sem dados de vídeos</p>}
         </section>
         <footer className="detail-footer">
           <p>dados até · {shortDay(channel.data_through)}</p>
-          <p>coletado em · {collectedAt(metric?.collected_at ?? null)}</p>
+          <p>coletado em · {collectedAt(metric?.collected_at ?? null, channel.display_tz)}</p>
           <p>fonte · {channel.source ?? '—'}</p>
         </footer>
         <div className="detail-actions">
@@ -143,7 +143,7 @@ export function Detail({ channel, now, look, random, search, navigate }: {
           <details className="video-list">
             <summary className="action">ver vídeos</summary>
             {channel.recent_videos.length ? <ul>{channel.recent_videos.map((video) =>
-              <li key={video.external_id}>{video.title ?? 'vídeo sem título'} <span className="label">· {number(video.views)} views</span></li>)}</ul>
+              <li key={video.external_id}>{video.title ?? 'vídeo sem título'} <span className="label">· {compact(video.views)} views</span></li>)}</ul>
               : <p className="label">sem vídeos no período</p>}
           </details>
         </div>

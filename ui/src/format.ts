@@ -1,24 +1,21 @@
-const numbers = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 1 })
+const decimals = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 1 })
+const tenths = new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
 const integers = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 0 })
 const month = new Intl.DateTimeFormat('pt-BR', { month: 'short', year: 'numeric', timeZone: 'UTC' })
-const timestamp = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'UTC' })
-
-export function number(value: number | null): string {
-  return value === null ? '—' : numbers.format(value)
-}
 
 export function compact(value: number | null): string {
   if (value === null) return '—'
   const magnitude = Math.abs(value)
-  if (magnitude >= 1_000_000_000) return number(value / 1_000_000_000) + 'B'
-  if (magnitude >= 999_500) return number(value / 1_000_000) + 'M'
+  if (magnitude >= 1_000_000_000) return decimals.format(value / 1_000_000_000) + 'B'
+  if (magnitude >= 999_500) return decimals.format(value / 1_000_000) + 'M'
   if (magnitude >= 100_000) return integers.format(value / 1_000) + 'k'
-  if (magnitude >= 10_000) return number(value / 1_000) + 'k'
-  return number(value)
+  if (magnitude >= 10_000) return decimals.format(value / 1_000) + 'k'
+  return integers.format(value)
 }
 
 export function percent(value: number | null) {
-  return value === null ? '—' : number(value) + '%'
+  if (value === null) return '—'
+  return (Math.abs(value) < 1 ? tenths : integers).format(value) + '%'
 }
 
 export function signedPercent(value: number | null) {
@@ -29,8 +26,11 @@ export function shortDay(day: string | null) {
   return day === null ? '—' : day.slice(8, 10) + '/' + day.slice(5, 7)
 }
 
-export function collectedAt(instant: string | null) {
-  return instant === null ? '—' : timestamp.format(new Date(instant)) + ' UTC'
+export function collectedAt(instant: string | null, timeZone: string) {
+  if (instant === null) return '—'
+  return new Intl.DateTimeFormat('pt-BR', {
+    timeZone, day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  }).format(new Date(instant)).replace(',', '')
 }
 
 export function forecast(day: string) {

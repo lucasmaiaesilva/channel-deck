@@ -2,8 +2,9 @@ import type { overview } from '../../src/domain/overview.ts'
 
 type Wire<T> = T extends Date ? string : T extends object ? { [K in keyof T]: Wire<T[K]> } : T
 
-export type Overview = Wire<ReturnType<typeof overview>> & { ingest_configured: boolean; demo: boolean }
+export type Overview = Wire<ReturnType<typeof overview>> & { display_tz: string; ingest_configured: boolean; demo: boolean }
 export type Channel = Overview['channels'][number]
+export type ChannelDetail = Channel & { display_tz: string }
 export type Requirement = NonNullable<Channel['principal']>['requirements'][number]
 
 export interface Run {

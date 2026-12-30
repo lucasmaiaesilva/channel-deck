@@ -1,6 +1,6 @@
 import type { Act } from './bots.ts'
 import type { Channel, Requirement } from './data.ts'
-import { elapsed, signedPercent } from './format.ts'
+import { compact, elapsed, percent, signedPercent } from './format.ts'
 
 type State = Channel['state'] | 'empty'
 
@@ -39,19 +39,29 @@ export function visual(channel: Channel, now: string) {
 export function requirementLabel(metric: Requirement['metric'], platform: Channel['platform']) {
   switch (metric) {
     case 'followers': return platform === 'youtube' ? 'inscritos' : 'seguidores'
-    case 'long_video_hours': return 'horas de vídeo longo'
-    case 'shorts_views': return 'views de shorts'
+    case 'long_video_hours': return 'horas'
+    case 'shorts_views': return 'Shorts'
     case 'public_uploads': return 'envios públicos'
     case 'views': return 'views'
   }
 }
 
+export function requirementTitle(goal: Pick<Requirement, 'metric' | 'window_days'>, platform: Channel['platform']) {
+  const label = requirementLabel(goal.metric, platform)
+  return goal.window_days ? `${label} · ${goal.window_days} d` : label
+}
+
+export function requirementProgress(goal: Requirement) {
+  const status = goal.value >= goal.target ? 'ok' : percent(goal.percent)
+  return `${status} · ${compact(goal.value)} / ${compact(goal.target)}`
+}
+
 export function goalRule(requirements: Pick<Requirement, 'metric' | 'target' | 'window_days' | 'alternative_group'>[],
-  platform: Channel['platform'], format: (value: number) => string) {
+  platform: Channel['platform']) {
   const rules = new Map<string, string[]>()
   requirements.forEach((requirement, index) => {
     const key = requirement.alternative_group ?? String(index)
-    const rule = format(requirement.target) + ' ' + requirementLabel(requirement.metric, platform) +
+    const rule = compact(requirement.target) + ' ' + requirementLabel(requirement.metric, platform) +
       (requirement.window_days ? ` em ${requirement.window_days} d` : '')
     rules.set(key, [...rules.get(key) ?? [], rule])
   })
