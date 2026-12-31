@@ -1,0 +1,24 @@
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    user: node
+    env_file: /etc/dokploy/secrets/channel-deck.env
+    environment:
+      NODE_ENV: production
+      PORT: "8080"
+      DISPLAY_TZ: ${DISPLAY_TZ:-America/Sao_Paulo}
+    ports: ["${BIND_IP:?defina BIND_IP}:${HOST_PORT:?defina HOST_PORT}:8080"]
+    networks: [supabase-apps]
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('node:http').get({ port: Number(process.env.PORT), path: '/healthz' }, res => { res.resume(); if (res.statusCode !== 200) process.exitCode = 1 })"]
+      interval: 30s
+      timeout: 3s
+
+networks:
+  supabase-apps:
+    external: true

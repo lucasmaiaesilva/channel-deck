@@ -12,6 +12,14 @@ Set `DISPLAY_TZ` to an IANA time zone to display collection times. The default i
 
 For PostgreSQL, run the application with the `channel_deck_app` role and set `INGEST_TOKEN_SHA256` to the hex SHA-256 digest of a high-entropy ingest token. See [.env.example](.env.example) for configuration keys.
 
+## Deploy
+
+Create a Dokploy Compose service with the Git provider, the `master` branch and `docker-compose.yml`. Ensure the external `supabase-apps` network exists and set `BIND_IP`, `HOST_PORT` and optionally `DISPLAY_TZ` in Dokploy. The app listens on port 8080 in the container.
+
+On the server, create `/etc/dokploy/secrets/channel-deck.env` with the app role's `DATABASE_URL` and `INGEST_TOKEN_SHA256`. Apply the migrations with the schema-owning role before the first deploy.
+
+Use the GitHub deploy workflow as the deploy trigger. Disable direct Git-triggered auto-deploy in Dokploy if enabled. Set the repository variables `TS_OAUTH_CLIENT_ID` and `TS_AUDIENCE` and the secret `DOKPLOY_WEBHOOK_URL`. The workflow runs CI before requesting a deploy.
+
 ## Apply migrations
 
 Provision `channel_deck_app` first. From the project root, set `DATABASE_URL` for the schema-owning role and choose either method:
